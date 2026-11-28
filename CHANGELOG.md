@@ -1,3 +1,16 @@
+## 2.0.1
+
+- Changed the `prefix` param so that setting it to `true` or another non-string value uses the default prefix for the log type.
+- Fixed a bug where the first two arguments of a log with a prefix would be printed with no space between them, e.g. `logger.error('Failed to load', 'config.json')` printed `❌  Failed to loadconfig.json`.
+- Fixed a bug where changing one logger's `params` would also change the config of every other logger in the same process.
+- Fixed a bug where giving a log method the same name as one of the logger's own properties or methods (e.g. `silent`) would break the logger. These names are now reserved and rejected with an error.
+- Fixed a bug where setting `prefix` to `null` would use the default prefix instead of disabling it, as documented.
+- Fixed a bug where a configured prefix with surrounding whitespace was not recognized when passed as the first argument to a log, so it was printed twice.
+- Fixed a bug where calling `createLogMethod()` with no config would throw.
+- Fixed a bug where logging a lone emoji with prefixes disabled printed a blank line.
+- Fixed a trailing space from the end of every log.
+- Updated dependencies.
+
 ## 2.0.0
 
 - Breaking: Dropped Node 20 support.
