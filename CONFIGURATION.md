@@ -5,15 +5,17 @@ The following params can be passed when creating a new instance of `roosevelt-lo
 - `methods` *[Object]*: A set of configs that represent logger methods that are available to use. Each config type that maps to a default log type can be set to either a boolean to enable / disable the log or an object:
   - `info` *[Boolean]*: Enable regular logs. Default: `true`.
   - `warn` *[Boolean]*: Enable logging of warnings. Default: `true`.
+  - `error` *[Boolean]*: Enable logging of errors. Default: `true`.
   - `verbose` *[Boolean]*: Enable verbose (noisy) logging. Default: `false`.
-  - `[custom log name]` *[Object]*: You can also define your own log types and specify what native log type it maps to.
+  - `[custom log name]` *[Object]*: You can also define your own log types and specify what native log type it maps to. The names `params`, `silent`, `log`, the names of the logger's own methods (e.g. `enableLogging` or `createLogMethod`), and the names of built-in object properties (e.g. `toString`) are reserved; a log type with one of these names is skipped and an error is printed.
     - API:
       - `enable` *[Boolean]*: Enable this custom log. Default:  `true`.
       - `type` *[String]*: What type of native log this custom log maps to. Default: `info`.
         - Allowed values: `info`, `warn`, or `error`.
-      - `prefix`: *[String]*: The string that prefixes any log entry. If not set or set to a falsy value (e.g. `null`, an empty string, etc), the prefix will be disabled.
+      - `prefix`: *[String]*: The string that prefixes any log entry. Set it to a falsy value (e.g. `false`, `null`, or an empty string) to disable the prefix. If not set, it will use the default prefix for the native type selected.
         - Default for warnings: `⚠️`.
         - Default for errors: `❌`.
+        - Default for info: none.
       - `color`: *[String]*: The color that the text will be set to. Accepts any format name supported by Node's [`util.styleText`](https://nodejs.org/api/util.html#utilstyletextformat-text-options), which is to say any key of `util.inspect.colors`, e.g. `red`, `yellow`, `cyan`, `redBright`, `bgBlue`, `bold`, or `underline`. Set it to `false` to disable color for this log type. If not set, or set to a name that isn't supported, it will use whatever the default color is for the native type selected.
 
 Custom type example:
@@ -38,6 +40,7 @@ Colors are applied only when the output stream is a TTY that reports color suppo
       - `['SILENT_MODE']`: Disables logger when `SILENT_MODE` is set to `true`, e.g. while running tests.
       - `['production']`: Disables logger when `NODE_ENV` is set to `production`.
   - `enablePrefix` *[Boolean]*: Enable prefixes which can contain emojis or other strings to be prepended to logs. This can also be toggled with the `ROOSEVELT_LOGGER_ENABLE_PREFIX` environment variable. Default: `true`.
+    - On Windows, prefixes are always disabled at startup regardless of this param, because some Windows terminals can't render emoji. To enable them on Windows, set the `ROOSEVELT_LOGGER_ENABLE_PREFIX` environment variable to `true` or call `enablePrefix()`.
 
 ## API
 
@@ -49,15 +52,17 @@ When you create an instance of `roosevelt-logger`, the following properties will
 - `disableLogging()` *[Function]*: Disable the logger.
 - `enablePrefix()` *[Function]*: Enable all log prefixes.
 - `disablePrefix()` *[Function]*: Disable all log prefixes.
-- `createLogMethod(config)` *[Function]*: Programmatically create a new logger method.
+- `createLogMethod(config)` *[Function]*: Programmatically create a new logger method. The same reserved names apply as for custom log types in the `methods` param.
   - `config` argument *[Object]*:
     - `name` *[String]*: New logger method name.
+    - `enable` *[Boolean]*: Enable this log method. Default: `true`.
     - `type` *[String]*: What type of native log this custom log maps to.
       - Default: `info`.
       - Allowed values: `info`, `warn`, or `error`.
-    - `prefix`: *[String]*: The string that prefixes any log entry. If not set or set to a falsy value (e.g. `null`, an empty string, etc), the prefix will be disabled.
+    - `prefix`: *[String]*: The string that prefixes any log entry. Set it to a falsy value (e.g. `false`, `null`, or an empty string) to disable the prefix. If not set, it will use the default prefix for the native type selected.
       - Default for warnings: `⚠️`.
       - Default for errors: `❌`.
+      - Default for info: none.
     - `color`: *[String]*: The color that the text will be set to. Accepts the same values as the `color` param documented above.
 
 Example `createLogMethod` usage:
@@ -65,7 +70,7 @@ Example `createLogMethod` usage:
 ```js
 logger.createLogMethod({
   name: 'dbError',
-  type: 'error'
+  type: 'error',
   prefix: '💥',
   color: 'red'
 })

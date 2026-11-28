@@ -13,7 +13,7 @@
     "roosevelt-logger.js",
     "*.md"
   ],
-  "version": "2.0.0",
+  "version": "2.0.1",
   "homepage": "https://rooseveltframework.org/docs/roosevelt-logger/latest",
   "license": "CC-BY-4.0",
   "main": "roosevelt-logger.js",
@@ -31,7 +31,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git://github.com/rooseveltframework/roosevelt-logger.git"
+    "url": "git+https://github.com/rooseveltframework/roosevelt-logger.git"
   },
   "keywords": [],
   "funding": "https://www.paypal.com/donate/?hosted_button_id=2L2X8GRXZCGJ6"
