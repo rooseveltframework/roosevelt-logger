@@ -1,6 +1,7 @@
 {
   "name": "roosevelt-logger",
   "description": "🧸🪵 Intuitive, attractive, dependency-free logger for Node.js applications.",
+  "version": "2.0.1",
   "author": "Roosevelt Framework Team <rooseveltframework@gmail.com>",
   "contributors": [
     {
@@ -8,15 +9,29 @@
       "url": "https://github.com/rooseveltframework/roosevelt-logger/graphs/contributors"
     }
   ],
+  "license": "CC-BY-4.0",
+  "homepage": "https://rooseveltframework.org/docs/roosevelt-logger/latest",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rooseveltframework/roosevelt-logger.git"
+  },
+  "funding": "https://www.paypal.com/donate/?hosted_button_id=2L2X8GRXZCGJ6",
+  "keywords": [
+    "logger",
+    "logging",
+    "log",
+    "console",
+    "colors",
+    "node.js",
+    "dependency-free",
+    "roosevelt"
+  ],
+  "main": "roosevelt-logger.js",
   "files": [
     "defaults.json",
     "roosevelt-logger.js",
     "*.md"
   ],
-  "version": "2.0.1",
-  "homepage": "https://rooseveltframework.org/docs/roosevelt-logger/latest",
-  "license": "CC-BY-4.0",
-  "main": "roosevelt-logger.js",
   "engines": {
     "node": ">=22.0.0"
   },
@@ -24,15 +39,9 @@
     "standard": "17.1.2"
   },
   "scripts": {
-    "coverage": "node --test --experimental-test-coverage \"test/unit/**/*.js\"",
     "lint": "standard",
     "test": "node --test \"test/unit/**/*.js\"",
-    "test-debug": "node --test --inspect-brk \"test/unit/**/*.js\""
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/rooseveltframework/roosevelt-logger.git"
-  },
-  "keywords": [],
-  "funding": "https://www.paypal.com/donate/?hosted_button_id=2L2X8GRXZCGJ6"
+    "test-debug": "node --test --inspect-brk \"test/unit/**/*.js\"",
+    "coverage": "node --test --experimental-test-coverage \"test/unit/**/*.js\""
+  }
 }
