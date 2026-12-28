@@ -1,3 +1,16 @@
+## 2.0.2
+
+- Added a `style(color, text)` method for coloring a log or part of one, e.g. `logger.error(logger.style(['blue', 'bold'], 'text'))`. This makes `style` a reserved name for log types.
+- Added support for arrays, e.g. `['red', 'bold']`, and hex colors, e.g. `#ff8800`, to the `color` param. Hex colors require Node 24.16+ or 26.1+.
+- Added errors that suggest a fix for likely typos in params, e.g. `enabled` instead of `enable`.
+- Improved load time from around 10ms to 2ms.
+- Fixed log methods throwing when called without the logger, e.g. `promise.catch(logger.error)`.
+- Fixed colors already in the text of a log being printed when colors are off, e.g. when output is piped.
+- Fixed warnings and errors in a terminal having no color when stdout is redirected, e.g. `node app.js > log.txt`.
+- Fixed some emoji, e.g. `🤦🏽‍♂`, not being recognized as a prefix.
+- Fixed all logs being disabled when the `disable` param has an `undefined` entry and `NODE_ENV` isn't set.
+- Updated dependencies.
+
 ## 2.0.1
 
 - Changed the `prefix` param so that setting it to `true` or another non-string value uses the default prefix for the log type.

@@ -1,20 +1,25 @@
 const assert = require('assert')
-const { describe, it, before, after } = require('node:test')
-const { fork } = require('child_process')
+const { describe, it, before, after, mock } = require('node:test')
+const { spawnSync } = require('child_process')
 const path = require('path')
 const util = require('util')
 const Logger = require('../../roosevelt-logger')
 
 describe('roosevelt-logger', function () {
-  // spoof the platform across all tests so windows prefix behavior doesn't affect them, see https://github.com/rooseveltframework/roosevelt-logger/issues/34
   const platformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform')
+  const env = process.env
   before(function () {
+    // spoof the platform so windows prefix behavior doesn't affect the tests, see https://github.com/rooseveltframework/roosevelt-logger/issues/34
     Object.defineProperty(process, 'platform', {
       value: 'linux'
     })
+
+    // turn colors off because node turns them on for tests it runs in a terminal
+    process.env = { ...env, FORCE_COLOR: '0' }
   })
   after(function () {
     Object.defineProperty(process, 'platform', platformDescriptor)
+    process.env = env
   })
 
   // parameters to pass to the logger
@@ -73,74 +78,55 @@ describe('roosevelt-logger', function () {
     }
   }
 
-  // hook for stdout and stderr streams
-  const hookStream = function (_stream, fn) {
-    // reference default write method
-    const oldWrite = _stream.write
-    // replace the write method
-    _stream.write = fn
-
-    return function () {
-      // reset to the default write method
-      _stream.write = oldWrite
+  // run fn and return everything it wrote to stdout and stderr, with only the given environment variables set if there are any
+  const capture = function (fn, env = process.env) {
+    const logs = []
+    const errors = []
+    const stdout = mock.method(process.stdout, 'write', string => { logs.push(string) })
+    const stderr = mock.method(process.stderr, 'write', string => { errors.push(string) })
+    const oldEnv = process.env
+    process.env = env
+    try {
+      fn()
+    } finally {
+      process.env = oldEnv
+      stdout.mock.restore()
+      stderr.mock.restore()
     }
+    return { logs, errors }
   }
 
-  // run a script in a child process and resolve with everything it wrote to stdout and stderr, one entry per line
-  const forkLogger = function (script, env) {
-    return new Promise(resolve => {
-      let stdout = ''
-      let stderr = ''
-      const forkedLogger = fork(path.join(__dirname, '../util/', script), [], { stdio: ['pipe', 'pipe', 'pipe', 'ipc'], env })
-
-      forkedLogger.stdout.on('data', data => { stdout += data.toString() })
-      forkedLogger.stderr.on('data', data => { stderr += data.toString() })
-      forkedLogger.on('close', () => resolve({
-        logs: stdout.split('\n').filter(line => line !== ''),
-        errors: stderr.split('\n').filter(line => line !== '')
-      }))
-    })
+  // run a script in a child process and return everything it wrote to stdout and stderr
+  const runScript = function (script, env) {
+    const { status, stdout, stderr } = spawnSync(process.execPath, [path.join(__dirname, '../util/', script)], { env, encoding: 'utf8' })
+    assert.strictEqual(status, 0, stderr)
+    return { stdout, stderr }
   }
 
   it('should initialize a logger and test many different logs', function () {
-    // instantiate the logger for this test
     const logger = new Logger(configs)
 
-    // variable to store the logs
-    const logs = []
-    const errors = []
+    const { logs, errors } = capture(() => {
+      // standard logs
+      logger.log('First Test')
+      logger.log('🍕', 'Pizza Emoji')
+      logger.verbose('Verbose log')
+      logger.custom1('Should be of type info')
+      logger.custom2('Single object key type param')
+      logger.custom3('Single object key enabled param')
+      logger.log({ this: 'is an object' })
+      logger.log('🍕', { this: 'is an object' })
+      logger.custom7({ this: 'is an object' })
+      logger.custom10('🍪 ', 'This log doubles down on the prefix')
 
-    // hook up standard output/errors
-    const unhookStdout = hookStream(process.stdout, function (string, encoding, fd) {
-      logs.push(string)
+      // error logs
+      logger.error('This should have an emoji prefix')
+      logger.warn('This should also have an emoji prefix')
+      logger.error('❤️', 'This should not add a prefix because one is already there')
+
+      // disabled logs
+      logger.custom5('Should not have an output 1')
     })
-    const unhookStderr = hookStream(process.stderr, function (string, encoding, fd) {
-      errors.push(string)
-    })
-
-    // standard logs
-    logger.log('First Test')
-    logger.log('🍕', 'Pizza Emoji')
-    logger.verbose('Verbose log')
-    logger.custom1('Should be of type info')
-    logger.custom2('Single object key type param')
-    logger.custom3('Single object key enabled param')
-    logger.log({ this: 'is an object' })
-    logger.log('🍕', { this: 'is an object' })
-    logger.custom7({ this: 'is an object' })
-    logger.custom10('🍪 ', 'This log doubles down on the prefix')
-
-    // error logs
-    logger.error('This should have an emoji prefix')
-    logger.warn('This should also have an emoji prefix')
-    logger.error('❤️', 'This should not add a prefix because one is already there')
-
-    // disabled logs
-    logger.custom5('Should not have an output 1')
-
-    // unhook stdout and stderr
-    unhookStdout()
-    unhookStderr()
 
     // standard log assertions
     assert.strictEqual(logs[0].includes('First Test'), true, 'The logger failed to output "First Test"')
@@ -160,38 +146,21 @@ describe('roosevelt-logger', function () {
     assert.strictEqual(errors[2].includes('❤️  This should not add a prefix because one is already there'), true, 'The logger added an emoji prefix')
 
     // disabled log assertions
-    if (typeof logs[10] !== 'undefined') {
-      assert.fail('logger.custom5 output a log even though the log type is disabled')
-    }
+    assert.strictEqual(logs.length, 10, 'logger.custom5 output a log even though the log type is disabled')
   })
 
   it('should use the defaults if no logging params are passed in', function () {
-    // instantiate the logger for this test
     const logger = new Logger()
 
-    // variable to store the logs
-    const logs = []
-    const errors = []
+    const { logs, errors } = capture(() => {
+      // standard logs
+      logger.log('First Test')
+      logger.verbose('Verbose Log')
 
-    // hook up standard output/errors
-    const unhookStdout = hookStream(process.stdout, function (string, encoding, fd) {
-      logs.push(string)
+      // error logs
+      logger.error('Error Log')
+      logger.warn('Warning Log')
     })
-    const unhookStderr = hookStream(process.stderr, function (string, encoding, fd) {
-      errors.push(string)
-    })
-
-    // standard logs
-    logger.log('First Test')
-    logger.verbose('Verbose Log')
-
-    // error logs
-    logger.error('Error Log')
-    logger.warn('Warning Log')
-
-    // unhook stdout and stderr
-    unhookStdout()
-    unhookStderr()
 
     // standard log assertions
     assert.strictEqual(logs[0].includes('First Test'), true, 'The logger failed to output a log')
@@ -203,66 +172,39 @@ describe('roosevelt-logger', function () {
   })
 
   it('should handle empty logs and other data types', function () {
-    // instantiate the logger for this test
     const logger = new Logger()
 
-    // variable to store the logs
-    const logs = []
-    // hook up standard output
-    const unhookStdout = hookStream(process.stdout, function (string, encoding, fd) {
-      logs.push(string)
+    const { logs } = capture(() => {
+      logger.log()
+      logger.log('')
+      logger.log(123)
+      logger.log({ key: 'value' })
+      logger.log(['array'])
     })
 
-    // testing logs
-    logger.log()
-    logger.log('')
-    logger.log(123)
-    logger.log({ key: 'value' })
-    logger.log(['array'])
-
-    // unhook stdout
-    unhookStdout()
-
-    // log assertions
     assert.strictEqual(logs[0], '\n', 'The logger failed to output an empty log')
     assert.strictEqual(logs[1], '\n', 'The logger failed to output an empty string')
     assert.strictEqual(logs[2].includes('123'), true, 'The logger did not output a number')
-    // use inspect for objects
     assert.strictEqual(logs[3].includes('{ key: \'value\' }'), true, 'The logger did not output an object')
     assert.strictEqual(logs[4].includes(util.inspect(['array'], false, null, false)), true, 'The logger did not output an array')
   })
 
   it('should remove prefixes when enablePrefix is set to false', function () {
-    // instantiate the logger for this test
     const logger = new Logger({ ...configs, params: { ...configs.params, enablePrefix: false } })
 
-    // variable to store the logs
-    const logs = []
-    const errors = []
+    const { logs, errors } = capture(() => {
+      // standard logs
+      logger.verbose('❤️', 'Test Verbose')
 
-    // hook up standard output/errors
-    const unhookStdout = hookStream(process.stdout, function (string, encoding, fd) {
-      logs.push(string)
+      // custom logs
+      logger.custom2('❤️', 'Custom2')
+      logger.custom10('🍪 ', 'Custom10')
+
+      // error logs
+      logger.error('Error Log')
+      logger.warn('Warning Log')
+      logger.warn('❤️', 'Warning Log')
     })
-    const unhookStderr = hookStream(process.stderr, function (string, encoding, fd) {
-      errors.push(string)
-    })
-
-    // standard logs
-    logger.verbose('❤️', 'Test Verbose')
-
-    // custom logs
-    logger.custom2('❤️', 'Custom2')
-    logger.custom10('🍪 ', 'Custom10')
-
-    // error logs
-    logger.error('Error Log')
-    logger.warn('Warning Log')
-    logger.warn('❤️', 'Warning Log')
-
-    // unhook stdout and stderr
-    unhookStdout()
-    unhookStderr()
 
     // standard log assertions
     assert.strictEqual(logs[0].includes('❤️'), false, 'The logger did not remove the emoji in logger.verbose()')
@@ -275,155 +217,114 @@ describe('roosevelt-logger', function () {
     assert.strictEqual(errors[2].includes('❤️'), false, 'The logger did not remove the emoji in logger.warn()')
   })
 
-  it('should disable logs in production mode if disable is set to [\'production\']', async function () {
-    const { logs } = await forkLogger('fork.js', { NODE_ENV: 'production' })
+  it('should disable logs in production mode if disable is set to [\'production\']', function () {
+    const { stdout } = runScript('fork.js', { NODE_ENV: 'production' })
 
-    assert.strictEqual(logs.join('').includes('Test Log'), false, 'Logs were not disabled in production mode')
+    assert.strictEqual(stdout.includes('Test Log'), false, 'Logs were not disabled in production mode')
   })
 
-  it('should disable logs if disable is set to [\'test2\'] and process.env.test2 = \'true\'', async function () {
-    const { logs } = await forkLogger('fork.js', { test2: 'true' })
+  it('should disable logs if disable is set to [\'test2\'] and process.env.test2 = \'true\'', function () {
+    const { stdout } = runScript('fork.js', { test2: 'true' })
 
-    assert.strictEqual(logs.join('').includes('Test Log'), false, 'Logs were not disabled if process.env.test2 = \'true\'')
+    assert.strictEqual(stdout.includes('Test Log'), false, 'Logs were not disabled if process.env.test2 = \'true\'')
   })
 
-  it('should disable log prefix if process.env.ROOSEVELT_LOGGER_ENABLE_PREFIX = \'false\'', async function () {
-    const { errors } = await forkLogger('fork.js', { ROOSEVELT_LOGGER_ENABLE_PREFIX: 'false' })
+  it('should disable log prefix if process.env.ROOSEVELT_LOGGER_ENABLE_PREFIX = \'false\'', function () {
+    const { stderr } = runScript('fork.js', { ROOSEVELT_LOGGER_ENABLE_PREFIX: 'false' })
 
-    assert.strictEqual(errors.join('').includes('⚠️'), false, 'Log prefixes were not disabled when process.env.ROOSEVELT_LOGGER_ENABLE_PREFIX = \'false\'')
+    assert.strictEqual(stderr.includes('⚠️'), false, 'Log prefixes were not disabled when process.env.ROOSEVELT_LOGGER_ENABLE_PREFIX = \'false\'')
+  })
+
+  it('should ignore entries in disable that are not strings', function () {
+    const { logs } = capture(() => new Logger({ params: { disable: [undefined, null] } }).log('Should appear'), {})
+
+    assert.deepStrictEqual(logs, ['Should appear\n'])
   })
 
   it('should disable logs via logger.disableLogging method and enable logs via logger.enableLogging method', function () {
-    // instantiate the logger for this test
     const logger = new Logger()
 
-    // variable to store the logs
-    const logs = []
-    // hook up standard output
-    const unhookStdout = hookStream(process.stdout, function (string, encoding, fd) {
-      logs.push(string)
+    const { logs } = capture(() => {
+      logger.disableLogging()
+      logger.log('This log should not be seen')
+      logger.enableLogging()
+      logger.log('This log should be seen')
     })
 
-    // disable logging
-    logger.disableLogging()
-
-    // testing log
-    logger.log('This log should not be seen')
-
-    // re-enable logging
-    logger.enableLogging()
-
-    // testing log
-    logger.log('This log should be seen')
-
-    // unhook stdout
-    unhookStdout()
-
-    // log assertions
     assert.strictEqual(logs.length === 1, true, 'The logger failed to disable logging')
     assert.strictEqual(logs[0].includes('This log should be seen'), true, 'The logger failed to enable logging')
   })
 
   it('should disable prefix via logger.disablePrefix method and enable prefix via logger.enablePrefix method', function () {
-    // instantiate the logger for this test
     const logger = new Logger()
 
-    // variable to store the logs
-    const errors = []
-    // hook up standard errors
-    const unhookStderr = hookStream(process.stderr, function (string, encoding, fd) {
-      errors.push(string)
+    const { errors } = capture(() => {
+      logger.disablePrefix()
+      logger.warn('This prefix should not be seen')
+      logger.enablePrefix()
+      logger.warn('This prefix should be seen')
     })
 
-    // disable prefix
-    logger.disablePrefix()
-
-    // testing log
-    logger.warn('This prefix should not be seen')
-
-    // re-enable prefix
-    logger.enablePrefix()
-
-    // testing log
-    logger.warn('This prefix should be seen')
-
-    // unhook stderr
-    unhookStderr()
-
-    // log assertions
     assert.strictEqual(errors[0].includes('⚠️'), false, 'The logger failed to disable the prefix')
     assert.strictEqual(errors[1].includes('⚠️'), true, 'The logger failed to enable the prefix')
   })
 
   it('should create a new functional log type via logger.createLogMethod method', function () {
-    // instantiate the logger for this test
     const logger = new Logger()
 
-    // variable to store the logs
-    const logs = []
-    const errors = []
+    const { logs, errors } = capture(() => {
+      // log type with no prefix
+      logger.createLogMethod({
+        name: 'test',
+        type: 'info'
+      })
+      logger.test('This is a test')
 
-    // hook up standard output/errors
-    const unhookStdout = hookStream(process.stdout, function (string, encoding, fd) {
-      logs.push(string)
-    })
-    const unhookStderr = hookStream(process.stderr, function (string, encoding, fd) {
-      errors.push(string)
-    })
+      // log type with a prefix
+      logger.createLogMethod({
+        name: 'dbError',
+        type: 'error',
+        prefix: '💥'
+      })
+      logger.dbError('Our whole stack is in crisis mode!')
 
-    // programmatically generate a new log type
-    logger.createLogMethod({
-      name: 'test',
-      type: 'info'
-    })
+      // the same log type with prefixes disabled
+      logger.disablePrefix()
+      logger.dbError('Our whole stack is in crisis mode!')
 
-    // test out the new log type
-    logger.test('This is a test')
-
-    // programmatically generate a new log type with a prefix
-    logger.createLogMethod({
-      name: 'dbError',
-      type: 'error',
-      prefix: '💥'
+      // invalid log type
+      logger.createLogMethod({
+        type: 'info'
+      })
     })
 
-    // test out the prefixed log type
-    logger.dbError('Our whole stack is in crisis mode!')
-
-    // disable prefixes and log again
-    logger.disablePrefix()
-    logger.dbError('Our whole stack is in crisis mode!')
-
-    // generate another new invalid log type
-    logger.createLogMethod({
-      type: 'info'
-    })
-
-    // unhook stdout and stderr
-    unhookStdout()
-    unhookStderr()
-
-    // log assertions
     assert.strictEqual(logs[0].includes('This is a test'), true, 'The logger failed to log with the new log type')
     assert.strictEqual(errors[0].includes('💥  Our whole stack is in crisis mode!'), true, 'The logger failed to prefix a programmatically created log type')
     assert.strictEqual(errors[1].includes('💥'), false, 'The logger failed to remove the prefix of a programmatically created log type')
     assert.strictEqual(errors[2].includes('Must be type string.'), true, 'The logger attempted to create invalid log type')
   })
 
-  // run fn with stdout and stderr captured and return everything written to each
-  const capture = function (fn) {
-    const logs = []
-    const errors = []
-    const unhookStdout = hookStream(process.stdout, string => { logs.push(string) })
-    const unhookStderr = hookStream(process.stderr, string => { errors.push(string) })
-    try {
-      fn()
-    } finally {
-      unhookStdout()
-      unhookStderr()
-    }
-    return { logs, errors }
-  }
+  it('should support calling log methods without the logger', function () {
+    const { log, error } = new Logger()
+
+    const { logs, errors } = capture(() => {
+      log('Log')
+      error('Error')
+    })
+
+    assert.deepStrictEqual({ logs, errors }, { logs: ['Log\n'], errors: ['❌  Error\n'] })
+  })
+
+  it('should send every log through _createLog, which roosevelt patches to capture logs in its tests', function () {
+    const logger = new Logger({ methods: { custom: true } })
+    const createLog = mock.method(Logger.prototype, '_createLog', () => {})
+    logger.log('Log')
+    logger.error('Error', 1)
+    logger.custom('Custom')
+    createLog.mock.restore()
+
+    assert.deepStrictEqual(createLog.mock.calls.map(call => call.arguments), [['info', ['Log']], ['error', ['Error', 1]], ['custom', ['Custom']]])
+  })
 
   it('should separate every argument with a single space and not pad the end of the log', function () {
     const logger = new Logger()
@@ -454,6 +355,19 @@ describe('roosevelt-logger', function () {
     assert.strictEqual(logs[1], '👍\n', 'The logger dropped a lone emoji')
   })
 
+  it('should recognize every kind of emoji as a prefix', function () {
+    const logger = new Logger()
+
+    // single codepoint, variation selector, skin tone, flag, keycap, tag sequence, joined sequence, and a joined sequence with no variation selector
+    const emojis = ['🗄', '❤️', '👍🏽', '🇺🇸', '1️⃣', '🏴󠁧󠁢󠁥󠁮󠁧󠁿', '👨‍👩‍👧‍👦', '🤦🏽\u200D♂']
+    const { errors } = capture(() => emojis.forEach(emoji => logger.error(emoji, 'msg')))
+    assert.deepStrictEqual(errors, emojis.map(emoji => `${emoji}  msg\n`))
+
+    const others = ['1', '#', '✓', '🍕🍕', '🍕 a']
+    const { logs } = capture(() => others.forEach(other => logger.log(other, 'msg')))
+    assert.deepStrictEqual(logs, others.map(other => `${other} msg\n`))
+  })
+
   it('should recognize a configured prefix passed as the first arg even if the prefix has surrounding whitespace', function () {
     const logger = new Logger({ methods: { custom: { prefix: 'WARN ' } } })
 
@@ -472,6 +386,11 @@ describe('roosevelt-logger', function () {
 
     assert.strictEqual(errors.length, 1, 'Disabling warn on one logger disabled it on another')
     assert.deepStrictEqual(second.params.params.disable, [], 'Changing one logger\'s disable list changed another\'s')
+
+    // two loggers made from the same config
+    const config = { methods: { error: { color: ['blue'] } } }
+    new Logger(config).params.methods.error.color.push('bold')
+    assert.deepStrictEqual(new Logger(config).params.methods.error.color, ['blue'], 'Changing one logger\'s list of colors changed another\'s')
   })
 
   it('should disable a prefix set to any falsy value and default a prefix set to an invalid value', function () {
@@ -514,58 +433,169 @@ describe('roosevelt-logger', function () {
     assert.strictEqual(errors[0].includes('Must be type string.'), true)
   })
 
+  it('should suggest the closest supported value when the config has a typo', function () {
+    const { errors } = capture(() => {
+      const logger = new Logger({
+        method: {},
+        params: { disabled: ['production'] },
+        methods: {
+          warn: { enabled: false },
+          custom1: { type: 'warning' },
+          custom2: { color: 'yelow' },
+          custom3: { color: ['grey', 'Blod'] }
+        }
+      })
+      logger.createLogMethod({ name: 'custom4', colour: 'blue' })
+    })
+
+    assert.deepStrictEqual(errors, [
+      '❌  Unsupported param: method. Did you mean: methods?\n',
+      '❌  Unsupported param: disabled. Did you mean: disable?\n',
+      '❌  Unsupported warn param: enabled. Did you mean: enable?\n',
+      '❌  Unsupported custom1 type: warning. Did you mean: warn?\n',
+      '❌  Unsupported custom2 color: yelow. Did you mean: yellow?\n',
+      '❌  Unsupported custom3 color: Blod. Did you mean: bold?\n',
+      '❌  Unsupported custom4 param: colour. Did you mean: color?\n'
+    ])
+  })
+
+  it('should not suggest anything when the config is supported or nothing supported is close to it', function () {
+    const { errors } = capture(() => {
+      // roosevelt passes its own quieterStartup param along with the logger's
+      const logger = new Logger({ ...configs, quieterStartup: true })
+      logger.createLogMethod({ name: 'custom', type: 'debug', prefix: 'prefx', color: ['grey', 'orange'], description: 'text' })
+    })
+
+    assert.deepStrictEqual(errors, [])
+  })
+
   it('should fall back to the default color when an unsupported color is configured', function () {
-    // instantiate a logger with a color name that util.styleText does not support
     const logger = new Logger({
       methods: {
         custom1: {
           type: 'error',
           color: 'notacolor'
+        },
+        custom2: {
+          type: 'error',
+          color: ['blue', 'notacolor']
         }
       }
     })
 
-    // variable to store the logs
-    const errors = []
-    // hook up standard errors
-    const unhookStderr = hookStream(process.stderr, function (string, encoding, fd) {
-      errors.push(string)
-    })
-
     // this log would throw if the invalid color made it through to util.styleText
-    logger.custom1('Invalid color')
+    const { errors } = capture(() => logger.custom1('Invalid color'), { FORCE_COLOR: '1' })
 
-    // unhook stderr
-    unhookStderr()
-
-    // config assertions
     assert.strictEqual(logger.params.methods.custom1.color, 'red', 'The logger did not fall back to the default color for the log type')
+    assert.strictEqual(logger.params.methods.custom2.color, 'red', 'The logger did not fall back to the default color for a list with an unsupported color in it')
     assert.strictEqual(errors[0].includes('Invalid color'), true, 'The logger failed to output a log with an invalid color configured')
   })
 
-  it('should skip colors when the output stream is not a TTY', async function () {
-    const { errors } = await forkLogger('fork.js', {})
+  it('should combine the colors in a list', function () {
+    const logger = new Logger({ methods: { error: { color: ['blue', 'bold'] } } })
+    logger.createLogMethod({ name: 'custom', color: ['green', 'underline'] })
 
-    assert.strictEqual(errors.join('').includes('\u001b['), false, 'The logger colorized a log written to a piped stream')
+    const { logs, errors } = capture(() => {
+      logger.error('Blue and bold')
+      logger.custom('Green and underlined')
+    }, { FORCE_COLOR: '1' })
+
+    assert.strictEqual(errors[0], '\u001b[34m\u001b[1m❌  Blue and bold\u001b[22m\u001b[39m\n')
+    assert.strictEqual(logs[0], '\u001b[32m\u001b[4mGreen and underlined\u001b[24m\u001b[39m\n')
   })
 
-  it('should apply colors when process.env.FORCE_COLOR is set', async function () {
-    const { errors } = await forkLogger('fork.js', { FORCE_COLOR: '1' })
+  // util.styleText supports hex colors since node 24.16 and 26.1
+  let supportsHex = true
+  try {
+    util.styleText('#ff8800', '')
+  } catch {
+    supportsHex = false
+  }
+
+  it('should support hex colors', { skip: !supportsHex }, function () {
+    const logger = new Logger({ methods: { error: { color: '#ff8800' } } })
+
+    const { errors } = capture(() => logger.error('Orange'), { FORCE_COLOR: '1' })
+
+    assert.strictEqual(errors[0], '\u001b[38;2;255;136;0m❌  Orange\u001b[39m\n')
+  })
+
+  it('should style a log or part of one via logger.style method', function () {
+    const logger = new Logger()
+
+    const { logs, errors } = capture(() => {
+      logger.error(logger.style(['blue', 'bold'], 'Blue and bold'))
+      logger.error('Red,', logger.style('blue', 'blue,'), 'and red')
+      logger.log('🎧', `Listening on port ${logger.style('bold', 8080)}`)
+    }, { FORCE_COLOR: '1' })
+
+    assert.strictEqual(errors[0].includes('\u001b[34m\u001b[1mBlue and bold\u001b[22m\u001b[39m'), true, 'The logger did not style a whole log')
+    assert.strictEqual(errors[1].startsWith('\u001b[31m❌  Red, \u001b[34mblue,\u001b['), true, 'The logger did not style part of a log')
+    assert.strictEqual(logs[0], '🎧  Listening on port \u001b[1m8080\u001b[22m\n', 'The logger did not style a number')
+  })
+
+  it('should return the text without a color when logger.style is given an unsupported one', function () {
+    const logger = new Logger()
+
+    assert.strictEqual(logger.style('notacolor', 'Text'), 'Text')
+    assert.strictEqual(logger.style(['blue', 'notacolor'], 'Text'), 'Text')
+    assert.strictEqual(logger.style(undefined, { this: 'is an object' }), '{ this: \'is an object\' }')
+  })
+
+  it('should remove the colors in a log when colors are off', function () {
+    const logger = new Logger()
+
+    for (const env of [{}, { FORCE_COLOR: '0' }, { FORCE_COLOR: '1', NO_COLOR: '1' }]) {
+      const { logs } = capture(() => logger.log(logger.style('bold', 'Text')), env)
+      assert.strictEqual(logs[0], 'Text\n', `The logger did not remove a color with the environment variables ${util.inspect(env)}`)
+    }
+  })
+
+  it('should only color what is written to a terminal that supports colors', function () {
+    const logger = new Logger()
+    const streams = [process.stdout, process.stderr]
+    const wereTTYs = streams.map(stream => stream.isTTY)
+
+    // write to both streams with just one of them being a terminal
+    const captureWithTerminal = function (terminal, TERM) {
+      streams.forEach(stream => { stream.isTTY = stream === terminal })
+      try {
+        return capture(() => {
+          logger.log(logger.style('bold', 'Log'))
+          logger.error(logger.style('bold', 'Error'))
+        }, { TERM })
+      } finally {
+        streams.forEach((stream, i) => { stream.isTTY = wereTTYs[i] })
+      }
+    }
+
+    assert.deepStrictEqual(captureWithTerminal(process.stdout, 'xterm'), { logs: ['\u001b[1mLog\u001b[22m\n'], errors: ['❌  Error\n'] })
+    assert.deepStrictEqual(captureWithTerminal(process.stderr, 'xterm'), { logs: ['Log\n'], errors: ['\u001b[31m❌  \u001b[1mError\u001b[22m\u001b[39m\n'] })
+    assert.deepStrictEqual(captureWithTerminal(process.stderr, 'dumb'), { logs: ['Log\n'], errors: ['❌  Error\n'] })
+  })
+
+  it('should skip colors when the output stream is not a TTY', function () {
+    const { stderr } = runScript('fork.js', {})
+
+    assert.strictEqual(stderr.includes('\u001b['), false, 'The logger colorized a log written to a piped stream')
+  })
+
+  it('should apply colors when process.env.FORCE_COLOR is set', function () {
+    const { stderr } = runScript('fork.js', { FORCE_COLOR: '1' })
 
     // warnings are yellow by default
-    assert.strictEqual(errors.join('').includes('\u001b[33m'), true, 'The logger did not colorize a log when FORCE_COLOR was set')
+    assert.strictEqual(stderr.includes('\u001b[33m'), true, 'The logger did not colorize a log when FORCE_COLOR was set')
   })
 
-  it('should skip colors when process.env.NO_COLOR is set', async function () {
-    const { errors } = await forkLogger('fork.js', { FORCE_COLOR: '1', NO_COLOR: '1' })
+  it('should skip colors when process.env.NO_COLOR is set', function () {
+    const { stderr } = runScript('fork.js', { FORCE_COLOR: '1', NO_COLOR: '1' })
 
-    assert.strictEqual(errors.join('').includes('\u001b['), false, 'The logger colorized a log when NO_COLOR was set')
+    assert.strictEqual(stderr.includes('\u001b['), false, 'The logger colorized a log when NO_COLOR was set')
   })
 
-  it('should disable log prefix by default in windows and allow override via ROOSEVELT_LOGGER_ENABLE_PREFIX env and logger.enablePrefix method', async function () {
-    const { errors } = await forkLogger('windowsFork.js')
+  it('should disable log prefix by default in windows and allow override via ROOSEVELT_LOGGER_ENABLE_PREFIX env and logger.enablePrefix method', function () {
+    const errors = runScript('windowsFork.js').stderr.split('\n')
 
-    // log assertions
     assert.strictEqual(errors[0].includes('⚠️'), false, 'The logger failed to disable prefixes in windows by default')
     assert.strictEqual(errors[1].includes('⚠️'), true, 'The logger failed to enable prefix via enablePrefix()')
     assert.strictEqual(errors[2].includes('⚠️'), true, 'The logger failed to enable prefix via env')
