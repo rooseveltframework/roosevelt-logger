@@ -1,7 +1,7 @@
 {
   "name": "roosevelt-logger",
   "description": "🧸🪵 Intuitive, attractive, dependency-free logger for Node.js applications.",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "author": "Roosevelt Framework Team <rooseveltframework@gmail.com>",
   "contributors": [
     {
